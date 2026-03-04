@@ -1,0 +1,503 @@
+#!/bin/bash
+# saints — Saint of the Day CLI
+# Reads from the Roman Martyrology data (1962 edition)
+# Part of the Ecclesia Dev workspace
+
+set -uo pipefail
+
+MARTYROLOGY_DATA="${MARTYROLOGY_DATA:-$(dirname "$(readlink -f "$0" 2>/dev/null || realpath "$0" 2>/dev/null || echo "$0")")/../martyrology/data}"
+
+# Resolve to absolute path
+if [ ! -d "$MARTYROLOGY_DATA" ]; then
+	# Try workspace-relative path
+	MARTYROLOGY_DATA="/Users/master/.openclaw/workspace/projects/martyrology/data"
+fi
+
+if [ ! -d "$MARTYROLOGY_DATA" ]; then
+	echo "saints: martyrology data not found" >&2
+	echo "  Set MARTYROLOGY_DATA to the path containing MM-DD.txt files" >&2
+	exit 1
+fi
+
+# --- Patron saint data (embedded, curated from tradition) ---
+# Format: name<TAB>patronage
+read_patrons() {
+	cat <<'PATRONS'
+Luke	physicians, doctors, surgeons, artists, painters
+Cosmas	physicians, doctors, pharmacists, barbers
+Damian	physicians, doctors, pharmacists, barbers
+Thomas More	lawyers, politicians, statesmen
+Ivo	lawyers, advocates, jurists
+Yves	lawyers, advocates, jurists
+Genesius	actors, comedians, performers
+Cecilia	musicians, singers, poets
+Joseph	workers, carpenters, fathers, the universal Church, a happy death
+Joseph of Cupertino	aviators, pilots, air travelers, students taking exams
+Francis of Assisi	animals, ecology, merchants, Italy
+Anthony of Padua	lost things, the poor, travelers
+Patrick	Ireland, engineers
+Thomas Aquinas	students, universities, scholars, theologians
+Augustine	brewers, theologians, printers
+Jerome	librarians, translators, scholars
+Nicholas	children, sailors, merchants
+Sebastian	soldiers, athletes
+George	soldiers, England, scouts
+Michael	soldiers, police, paratroopers, grocers
+Raphael	travelers, nurses, physicians, the blind
+Gabriel	messengers, telecommunications, postal workers
+Barbara	artillerymen, miners, architects
+Agatha	nurses, bell-founders, against fire
+Agnes	girls, chastity, gardeners
+Lawrence	cooks, librarians, the poor
+Stephen	deacons, stonemasons
+Christopher	travelers, motorists, surfers
+Andrew	fishermen, Scotland, Greece, Russia
+Peter	fishermen, popes, locksmiths
+Paul	missionaries, theologians, writers
+Matthew	accountants, tax collectors, bankers
+Mark	notaries, Venice
+John	publishers, writers, theologians
+Isidore	farmers, laborers
+Isidore of Seville	the internet, computer users, programmers
+Fiacre	gardeners, cab drivers
+Florian	firefighters
+Hubert	hunters
+Martin of Tours	soldiers, beggars, geese, horsemen, tailors
+Blaise	throat ailments, animals
+Apollonia	dentists
+Lucy	the blind, eye disease
+Valentine	lovers, beekeepers
+Vitus	dancers, actors, epileptics
+Dymphna	mental illness, anxiety, depression
+Drogo	coffee, coffeehouses
+Brendan	sailors, navigators, travelers
+Scholastica	nuns, convulsive children
+Benedict	students, Europe, monks
+Clare	television, eye disease
+Monica	mothers, wives, abuse victims
+Teresa of Avila	headache sufferers, chess players
+Therese of Lisieux	missionaries, florists, pilots
+Elizabeth of Hungary	bakers, the homeless, nursing services
+Camillus	nurses, the sick, hospitals
+John of God	hospitals, the sick, nurses, booksellers
+Roch	dogs, invalids, plague
+Jude	desperate causes, lost causes
+Rita	impossible causes, abuse victims
+Anne	mothers, grandmothers, miners
+Joachim	fathers, grandparents
+Ambrose	beekeepers, learning
+Dominic	astronomers
+Albert the Great	scientists, philosophers
+Catherine of Alexandria	philosophers, students, librarians
+Rose of Lima	Latin America, gardeners, florists
+Peregrine	cancer patients
+Bernardine of Siena	advertisers, communications
+Francis de Sales	writers, journalists, the deaf
+Zita	domestic workers, maids, servants
+Martha	cooks, dietitians, innkeepers
+Mary Magdalene	penitents, perfumers, pharmacists
+Eligius	jewelers, metalworkers
+Crispin	shoemakers, cobblers, tanners, leather workers
+Crispinian	shoemakers, cobblers, tanners, leather workers
+Homobonus	tailors, business people
+Eustace	hunters, firefighters
+Adjutor	swimmers, drowning victims
+PATRONS
+}
+
+# --- Feast rank data (major feasts from the traditional calendar) ---
+read_ranks() {
+	cat <<'RANKS'
+01-01	Circumcision of Our Lord	Double of 1st Class
+01-06	Epiphany of the Lord	Double of 1st Class
+01-25	Conversion of St. Paul	Double Major
+02-02	Purification of the B.V.M.	Double of 2nd Class
+02-22	Chair of St. Peter at Antioch	Double Major
+02-24	St. Matthias, Apostle	Double of 2nd Class
+03-19	St. Joseph, Spouse of the B.V.M.	Double of 1st Class
+03-25	Annunciation of the B.V.M.	Double of 1st Class
+04-25	St. Mark, Evangelist	Double of 2nd Class
+05-01	St. Joseph the Worker	Double of 1st Class
+05-03	Finding of the Holy Cross	Double of 2nd Class
+05-11	Ss. Philip and James, Apostles	Double of 2nd Class
+06-24	Nativity of St. John the Baptist	Double of 1st Class
+06-29	Ss. Peter and Paul, Apostles	Double of 1st Class
+07-02	Visitation of the B.V.M.	Double of 2nd Class
+07-25	St. James the Greater, Apostle	Double of 2nd Class
+07-26	St. Anne, Mother of the B.V.M.	Double of 2nd Class
+08-06	Transfiguration of Our Lord	Double of 2nd Class
+08-10	St. Lawrence, Martyr	Double of 2nd Class
+08-15	Assumption of the B.V.M.	Double of 1st Class
+08-24	St. Bartholomew, Apostle	Double of 2nd Class
+09-08	Nativity of the B.V.M.	Double of 2nd Class
+09-14	Exaltation of the Holy Cross	Double of 2nd Class
+09-21	St. Matthew, Apostle and Evangelist	Double of 2nd Class
+09-29	Dedication of St. Michael the Archangel	Double of 1st Class
+10-28	Ss. Simon and Jude, Apostles	Double of 2nd Class
+11-01	All Saints	Double of 1st Class
+11-02	All Souls	Double of 1st Class
+11-30	St. Andrew, Apostle	Double of 2nd Class
+12-08	Immaculate Conception of the B.V.M.	Double of 1st Class
+12-21	St. Thomas, Apostle	Double of 2nd Class
+12-25	Nativity of Our Lord Jesus Christ	Double of 1st Class
+12-26	St. Stephen, Protomartyr	Double of 2nd Class
+12-27	St. John, Apostle and Evangelist	Double of 2nd Class
+12-28	Holy Innocents	Double of 2nd Class
+RANKS
+}
+
+# --- Helpers ---
+
+month_num() {
+	case $(echo "$1" | tr '[:upper:]' '[:lower:]') in
+		jan|january)   echo "01" ;;
+		feb|february)  echo "02" ;;
+		mar|march)     echo "03" ;;
+		apr|april)     echo "04" ;;
+		may)           echo "05" ;;
+		jun|june)      echo "06" ;;
+		jul|july)      echo "07" ;;
+		aug|august)    echo "08" ;;
+		sep|september) echo "09" ;;
+		oct|october)   echo "10" ;;
+		nov|november)  echo "11" ;;
+		dec|december)  echo "12" ;;
+		*) echo "" ;;
+	esac
+}
+
+month_name() {
+	case "$1" in
+		01) echo "January" ;;   02) echo "February" ;;
+		03) echo "March" ;;     04) echo "April" ;;
+		05) echo "May" ;;       06) echo "June" ;;
+		07) echo "July" ;;      08) echo "August" ;;
+		09) echo "September" ;; 10) echo "October" ;;
+		11) echo "November" ;;  12) echo "December" ;;
+	esac
+}
+
+# Parse a date into MM-DD key
+# Supports: YYYY-MM-DD, MM-DD, MM/DD, "month day"
+parse_date() {
+	local input="$1"
+
+	# YYYY-MM-DD
+	if echo "$input" | grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then
+		echo "$input" | cut -d- -f2-3
+		return
+	fi
+
+	# MM-DD
+	if echo "$input" | grep -qE '^[0-9]{1,2}-[0-9]{1,2}$'; then
+		local m d
+		m=$(printf "%02d" "$(echo "$input" | cut -d- -f1)")
+		d=$(printf "%02d" "$(echo "$input" | cut -d- -f2)")
+		echo "${m}-${d}"
+		return
+	fi
+
+	# MM/DD
+	if echo "$input" | grep -qE '^[0-9]{1,2}/[0-9]{1,2}$'; then
+		local m d
+		m=$(printf "%02d" "$(echo "$input" | cut -d/ -f1)")
+		d=$(printf "%02d" "$(echo "$input" | cut -d/ -f2)")
+		echo "${m}-${d}"
+		return
+	fi
+
+	echo ""
+}
+
+# Extract saint entries from a day file (paragraphs after the _ divider)
+get_entries() {
+	local file="$1"
+	if [ ! -f "$file" ]; then
+		return
+	fi
+	# Print lines after the _ divider, skip blanks
+	awk 'found && /[^ ]/ { print } /^_$/ { found=1 }' "$file"
+}
+
+# Get the header (lines before the _ divider)
+get_header() {
+	local file="$1"
+	if [ ! -f "$file" ]; then
+		return
+	fi
+	awk '/^_$/ { exit } { print }' "$file"
+}
+
+# Display a separator line
+sep() {
+	printf '══════════════════════════════════════════\n'
+}
+
+# Show rank info for a given date key
+show_rank() {
+	local key="$1"
+	local rank_line
+	rank_line=$(read_ranks | grep "^${key}	" || true)
+	if [ -n "$rank_line" ]; then
+		local feast rank
+		feast=$(echo "$rank_line" | cut -f2)
+		rank=$(echo "$rank_line" | cut -f3)
+		printf '  Feast: %s\n' "$feast"
+		printf '  Rank:  %s\n' "$rank"
+		return 0
+	fi
+	return 1
+}
+
+# --- Commands ---
+
+cmd_today() {
+	local key
+	key=$(date "+%m-%d")
+	cmd_date "$key"
+}
+
+cmd_date() {
+	local key="$1"
+	local mm dd mname file
+	mm=$(echo "$key" | cut -d- -f1)
+	dd=$(echo "$key" | cut -d- -f2)
+	mname=$(month_name "$mm")
+	file="${MARTYROLOGY_DATA}/${key}.txt"
+
+	if [ ! -f "$file" ]; then
+		echo "saints: no entry for ${mname} ${dd#0}" >&2
+		exit 1
+	fi
+
+	sep
+	printf '  Saints of the Day — %s %s\n' "$mname" "${dd#0}"
+	sep
+	echo
+
+	# Show feast rank if known
+	if show_rank "$key"; then
+		echo
+	fi
+
+	# Show header
+	local header
+	header=$(get_header "$file")
+	if [ -n "$header" ]; then
+		echo "$header" | while IFS= read -r line; do
+			[ -n "$line" ] && printf '  %s\n' "$line"
+		done
+		echo
+	fi
+
+	# Show saint entries
+	get_entries "$file" | while IFS= read -r entry; do
+		if [ -n "$entry" ]; then
+			printf '  %s\n\n' "$entry"
+		fi
+	done
+
+	sep
+}
+
+cmd_search() {
+	local query="$1"
+	local found=0
+
+	for file in "${MARTYROLOGY_DATA}"/*.txt; do
+		local key
+		key=$(basename "$file" .txt)
+		if grep -qi "$query" "$file" 2>/dev/null; then
+			local mm dd mname
+			mm=$(echo "$key" | cut -d- -f1)
+			dd=$(echo "$key" | cut -d- -f2)
+			mname=$(month_name "$mm")
+
+			# Find matching lines after the divider
+			local matches
+			matches=$(get_entries "$file" | grep -i "$query" || true)
+			if [ -n "$matches" ]; then
+				if [ "$found" -eq 0 ]; then
+					sep
+					printf '  Search: "%s"\n' "$query"
+					sep
+					echo
+				fi
+				found=1
+				printf '  [%s %s]\n' "$mname" "${dd#0}"
+				echo "$matches" | while IFS= read -r line; do
+					# Truncate long lines for readability
+					if [ ${#line} -gt 120 ]; then
+						printf '  %s...\n' "${line:0:117}"
+					else
+						printf '  %s\n' "$line"
+					fi
+				done
+				echo
+			fi
+		fi
+	done
+
+	if [ "$found" -eq 0 ]; then
+		echo "saints: no results for \"${query}\"" >&2
+		exit 1
+	fi
+
+	sep
+}
+
+cmd_patron() {
+	local query
+	query=$(echo "$1" | tr '[:upper:]' '[:lower:]')
+	local found=0
+
+	if [ "$found" -eq 0 ]; then
+		sep
+		printf '  Patron Saint: "%s"\n' "$1"
+		sep
+		echo
+	fi
+
+	read_patrons | while IFS='	' read -r name patronage; do
+		if echo "$patronage" | grep -qi "$query"; then
+			printf '  St. %s\n' "$name"
+			printf '  Patron of: %s\n' "$patronage"
+
+			# Find the saint in the martyrology for a brief bio
+			local bio_found=0
+			for file in "${MARTYROLOGY_DATA}"/*.txt; do
+				local match
+				match=$(get_entries "$file" | grep -i "$name" | head -1 || true)
+				if [ -n "$match" ]; then
+					# Truncate to ~200 chars for brief bio
+					if [ ${#match} -gt 200 ]; then
+						printf '  %s...\n' "${match:0:197}"
+					else
+						printf '  %s\n' "$match"
+					fi
+					bio_found=1
+					break
+				fi
+			done
+			echo
+			found=1
+		fi
+	done
+
+	# Check if we printed anything (subshell issue — re-check)
+	local has_match
+	has_match=$(read_patrons | grep -i "$query" || true)
+	if [ -z "$has_match" ]; then
+		printf '  No patron saint found for "%s"\n\n' "$1"
+	fi
+
+	sep
+}
+
+cmd_rank() {
+	local key
+	if [ -n "${1:-}" ]; then
+		key="$1"
+	else
+		key=$(date "+%m-%d")
+	fi
+
+	local mm dd mname
+	mm=$(echo "$key" | cut -d- -f1)
+	dd=$(echo "$key" | cut -d- -f2)
+	mname=$(month_name "$mm")
+
+	sep
+	printf '  Feast Rank — %s %s\n' "$mname" "${dd#0}"
+	sep
+	echo
+
+	if ! show_rank "$key"; then
+		printf '  No ranked feast for this date.\n'
+		printf '  (Only major feasts are catalogued.)\n'
+	fi
+
+	echo
+	sep
+}
+
+show_help() {
+	cat >&2 <<'EOF'
+usage: saints [options]
+
+  saints                        Today's saint(s) from the Roman Martyrology
+  saints --date YYYY-MM-DD      Saint(s) for a specific date
+  saints --search <name>        Search saints by name
+  saints --patron <thing>       Find patron saint of something
+  saints --rank [MM-DD]         Show feast rank for date
+  saints --help                 Show this help
+
+Data: 1962 Roman Martyrology via the Divinum Officium project.
+EOF
+}
+
+# --- Main ---
+
+case "${1:-}" in
+	--help|-h|help)
+		show_help
+		exit 2
+		;;
+	--date|-d)
+		if [ -z "${2:-}" ]; then
+			echo "saints: --date requires a date argument" >&2
+			exit 1
+		fi
+		key=$(parse_date "$2")
+		if [ -z "$key" ]; then
+			echo "saints: invalid date format: $2" >&2
+			echo "  Supported: YYYY-MM-DD, MM-DD, MM/DD" >&2
+			exit 1
+		fi
+		cmd_date "$key"
+		;;
+	--search|-s)
+		if [ -z "${2:-}" ]; then
+			echo "saints: --search requires a name" >&2
+			exit 1
+		fi
+		cmd_search "$2"
+		;;
+	--patron|-p)
+		if [ -z "${2:-}" ]; then
+			echo "saints: --patron requires a topic" >&2
+			exit 1
+		fi
+		cmd_patron "$2"
+		;;
+	--rank|-r)
+		if [ -n "${2:-}" ]; then
+			key=$(parse_date "$2")
+			if [ -z "$key" ]; then
+				key="$2"
+			fi
+			cmd_rank "$key"
+		else
+			cmd_rank ""
+		fi
+		;;
+	-*)
+		echo "saints: unknown option: $1" >&2
+		show_help
+		exit 2
+		;;
+	"")
+		cmd_today
+		;;
+	*)
+		# Try as a date
+		key=$(parse_date "$1")
+		if [ -n "$key" ]; then
+			cmd_date "$key"
+		else
+			echo "saints: unknown argument: $1" >&2
+			show_help
+			exit 2
+		fi
+		;;
+esac
